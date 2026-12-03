@@ -1,0 +1,82 @@
+% BPSK symbol mapping and rectangular pulse shaping
+bits = [1 0 1 1];
+symbols = 2*bits - 1;
+
+sps = 4;                              % Samples per symbol
+pulse = ones(1, sps)/sqrt(sps);        % Unit-energy pulse
+tx = kron(symbols, pulse);
+
+numSymbols = numel(symbols);
+numSamples = numel(tx);
+
+blue = [0.10 0.35 0.55];
+baselineColor = [0.25 0.25 0.25];
+bandColors = [0.91 0.95 0.98;
+              0.95 0.97 0.99];
+
+fig = figure('Color', 'w', 'Position', [100 100 850 570]);
+layout = tiledlayout(fig, 2, 1, ...
+    'TileSpacing', 'compact', 'Padding', 'compact');
+
+% (a) BPSK symbol sequence
+ax1 = nexttile(layout);
+stem(ax1, 1:numSymbols, symbols, 'filled', ...
+    'Color', blue, 'LineWidth', 1.5, 'MarkerSize', 5);
+
+xlim(ax1, [0.5, numSymbols + 0.5]);
+ylim(ax1, [-1.35, 1.35]);
+xticks(ax1, 1:numSymbols);
+yticks(ax1, [-1 0 1]);
+xlabel(ax1, 'Symbol index');
+ylabel(ax1, 'Amplitude');
+title(ax1, '(a) BPSK symbol sequence');
+box(ax1, 'off');
+
+% (b) Rectangular pulse-shaped waveform
+ax2 = nexttile(layout);
+hold(ax2, 'on');
+
+xLimits = [0.5, numSamples + 0.5];
+yLimits = [-0.70, 0.88];
+
+% Shade each symbol interval and label its input bit
+for k = 1:numSymbols
+    left = (k - 1)*sps + 0.5;
+    right = left + sps;
+    bandColor = bandColors(mod(k - 1, 2) + 1, :);
+
+    patch(ax2, [left right right left], ...
+        [yLimits(1) yLimits(1) yLimits(2) yLimits(2)], ...
+        bandColor, 'EdgeColor', 'none');
+
+    if k > 1
+        xline(ax2, left, '--', 'Color', [0.55 0.62 0.69]);
+    end
+
+    text(ax2, (left + right)/2, 0.72, sprintf('Bit %d', bits(k)), ...
+        'HorizontalAlignment', 'center', 'FontWeight', 'bold');
+end
+
+% Draw a visible zero baseline above the shaded regions
+yline(ax2, 0, '-', 'Color', baselineColor, 'LineWidth', 1);
+
+% Plot all 16 samples
+stem(ax2, 1:numSamples, tx, 'filled', ...
+    'Color', blue, 'LineWidth', 1.5, 'MarkerSize', 5, ...
+    'ShowBaseLine', 'off');
+
+xlim(ax2, xLimits);
+ylim(ax2, yLimits);
+xticks(ax2, 1:numSamples);
+yticks(ax2, [-0.5 0 0.5]);
+xlabel(ax2, 'Sample index');
+ylabel(ax2, 'Amplitude');
+title(ax2, '(b) Rectangular pulse-shaped waveform');
+box(ax2, 'off');
+
+% Keep the axes and tick marks visible above the shading
+ax2.Layer = 'top';
+hold(ax2, 'off');
+
+% Export a vector PDF for the LaTeX report
+exportgraphics(layout, 'bpsk_pulse_shaping.pdf', 'ContentType', 'vector');
