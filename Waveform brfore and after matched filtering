@@ -1,0 +1,129 @@
+clc;
+clear;
+close all;
+
+%% 1. Transmitter: BPSK mapping and pulse shaping
+bits = [1 0 1 1];
+symbols = 2*bits - 1;
+
+sps = 4;                          % Samples per symbol
+pulse = ones(1, sps)/sqrt(sps);    % Unit-energy rectangular pulse
+tx = kron(symbols, pulse);
+
+%% 2. Channel: multipath propagation
+h = zeros(1, 13);
+h([1 5 13]) = [1 0.55 -0.35];     % Delays of 0, 4, and 12 samples
+
+rxFull = conv(tx, h);
+rxMultipath = rxFull(1:numel(tx)); % Retain the original symbol intervals
+
+%% 3. Channel: add AWGN at Eb/N0 = 8 dB
+rng(1, 'twister');                % Reproduce the same noise realization
+EbN0dB = 8;
+gamma = 10^(EbN0dB/10);
+noiseStd = sqrt(1/(2*gamma));
+
+noise = noiseStd * randn(size(rxMultipath));
+rx = rxMultipath + noise;         % Input to the matched filter
+
+%% 4. Plot the same 16 samples before and after AWGN
+numSamples = numel(tx);
+n = 0:numSamples-1;               % Zero-based indices for the plot
+boundaries = (1:numel(bits)-1)*sps - 0.5;
+ampLimit = max(abs([rxMultipath, rx])) + 0.15;
+
+fig = figure('Color', 'w', 'Position', [100 100 1000 600]);
+layout = tiledlayout(fig, 2, 1, ...
+    'TileSpacing', 'compact', 'Padding', 'compact');
+
+ax1 = nexttile(layout);
+plot(ax1, n, rxMultipath, '-o', ...
+    'Color', [0.10 0.35 0.55], 'LineWidth', 1.4, 'MarkerSize', 4);
+title(ax1, '(a) Noiseless multipath output');
+
+ax2 = nexttile(layout);
+plot(ax2, n, rx, '-o', ...
+    'Color', [0.09 0.45 0.43], 'LineWidth', 1.4, 'MarkerSize', 4);
+title(ax2, '(b) Noisy received waveform at the matched-filter input');
+xlabel(ax2, 'Sample index');
+
+for ax = [ax1 ax2]
+    yline(ax, 0, 'k--', 'LineWidth', 0.8);
+
+    for boundary = boundaries
+        xline(ax, boundary, ':', ...
+            'Color', [0.55 0.55 0.55], 'LineWidth', 1);
+    end
+
+    xlim(ax, [-0.5 numSamples-0.5]);
+    ylim(ax, [-ampLimit ampLimit]);
+    xticks(ax, n);
+    ylabel(ax, 'Amplitude');
+    grid(ax, 'on');
+    box(ax, 'off');
+end
+
+title(layout, sprintf('Effect of AWGN at E_b/N_0 = %g dB', EbN0dB), ...
+    'FontWeight', 'bold');
+
+%% 5. Export the figure for Overleaf
+exportgraphics(layout, 'awgn_waveform_comparison.pdf', ...
+    'ContentType', 'vector');
+%% 6. Receiver: matched filtering
+mf = fliplr(pulse);
+filtered = conv(rx, mf);
+
+%% 7. Plot the noisy input and the matched-filter output
+numSamples = numel(rx);
+n = 0:numSamples-1;
+boundaries = (sps - 0.5):sps:(numSamples - sps - 0.5);
+
+% MATLAB array indices and corresponding zero-based plot indices
+sampleIndices = sps:sps:numSamples;
+decisionPositions = sampleIndices - 1;
+
+% Show the same sample-index range in both panels
+filteredShown = filtered(1:numSamples);
+ampLimit = max(abs([rx, filteredShown])) + 0.15;
+
+receiverFig = figure('Color', 'w', ...
+    'Position', [100 100 1000 600]);
+receiverLayout = tiledlayout(receiverFig, 2, 1, ...
+    'TileSpacing', 'compact', 'Padding', 'compact');
+
+% (a) Same noisy samples as in panel (b) of the AWGN figure
+axInput = nexttile(receiverLayout);
+plot(axInput, n, rx, '-o', ...
+    'Color', [0.09 0.45 0.43], 'LineWidth', 1.4, 'MarkerSize', 4);
+title(axInput, '(a) Noisy received waveform before matched filtering');
+
+% (b) Matched-filter output and symbol decision sampling positions
+axFiltered = nexttile(receiverLayout);
+outputPlot = plot(axFiltered, n, filteredShown, '-o', ...
+    'Color', [0.75 0.20 0.15], 'LineWidth', 1.4, 'MarkerSize', 4);
+hold(axFiltered, 'on');
+
+decisionPlot = scatter(axFiltered, decisionPositions, ...
+    filtered(sampleIndices), 48, 'k', 'filled');
+title(axFiltered, '(b) Matched-filter output');
+xlabel(axFiltered, 'Sample index');
+legend(axFiltered, [outputPlot, decisionPlot], ...
+    {'Filter output', 'Decision samples'}, 'Location', 'best');
+
+for ax = [axInput axFiltered]
+    yline(ax, 0, 'k--', 'LineWidth', 0.8);
+    for boundary = boundaries
+        xline(ax, boundary, ':', ...
+            'Color', [0.55 0.55 0.55], 'LineWidth', 1);
+    end
+
+    xlim(ax, [-0.5, numSamples-0.5]);
+    ylim(ax, [-ampLimit, ampLimit]);
+    xticks(ax, n);
+    ylabel(ax, 'Amplitude');
+    grid(ax, 'on');
+    box(ax, 'off');
+end
+
+exportgraphics(receiverLayout, 'bpsk_matched_filter_waveform.pdf', ...
+    'ContentType', 'vector');
