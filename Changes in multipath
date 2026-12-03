@@ -1,0 +1,99 @@
+% Generate the same four-bit transmit waveform
+bits = [1 0 1 1];
+symbols = 2*bits - 1;
+sps = 4;
+pulse = ones(1, sps)/sqrt(sps);
+tx = kron(symbols, pulse);
+
+% Apply the three-path channel before adding noise
+delays = [0 4 12];
+gains = [1 0.55 -0.35];
+
+h = zeros(1, max(delays) + 1);
+h(delays + 1) = gains;   % Convert delays to MATLAB indices
+rxFull = conv(tx, h);
+rxMultipath = rxFull(1:numel(tx));
+
+% Figure settings
+blue = [0.10 0.35 0.55];
+orange = [0.80 0.30 0.10];
+gray = [0.35 0.35 0.35];
+bandColors = [0.91 0.95 0.98;
+              0.95 0.97 0.99];
+
+fig = figure('Color', 'w', 'Position', [100 100 900 620]);
+layout = tiledlayout(fig, 2, 1, ...
+    'TileSpacing', 'compact', 'Padding', 'compact');
+
+% (a) Three-path channel impulse response
+ax1 = nexttile(layout);
+hold(ax1, 'on');
+
+yline(ax1, 0, '-', 'Color', gray);
+stem(ax1, delays, h(delays + 1), 'filled', ...
+    'Color', blue, 'LineWidth', 1.5, 'MarkerSize', 5, ...
+    'ShowBaseLine', 'off');
+
+text(ax1, 0, 1.07, '1.00', 'HorizontalAlignment', 'center');
+text(ax1, 4, 0.62, '0.55', 'HorizontalAlignment', 'center');
+text(ax1, 12, -0.43, '-0.35', 'HorizontalAlignment', 'center');
+
+xlim(ax1, [-1 13]);
+ylim(ax1, [-0.55 1.23]);
+xticks(ax1, 0:12);
+xlabel(ax1, 'Path delay (samples)');
+ylabel(ax1, 'Path gain');
+title(ax1, '(a) Three-path channel impulse response');
+box(ax1, 'off');
+
+% (b) Transmit samples and noiseless multipath output
+ax2 = nexttile(layout);
+hold(ax2, 'on');
+
+sampleIndex = 1:numel(tx);
+yLimits = [-0.70 0.95];
+
+for k = 1:numel(bits)
+    left = (k - 1)*sps + 0.5;
+    right = left + sps;
+    color = bandColors(mod(k - 1, 2) + 1, :);
+
+    patch(ax2, [left right right left], ...
+        [yLimits(1) yLimits(1) yLimits(2) yLimits(2)], ...
+        color, 'EdgeColor', 'none');
+
+    if k > 1
+        xline(ax2, left, '--', 'Color', [0.55 0.62 0.69]);
+    end
+
+    text(ax2, (left + right)/2, 0.81, sprintf('Bit %d', bits(k)), ...
+        'HorizontalAlignment', 'center', 'FontWeight', 'bold');
+end
+
+yline(ax2, 0, '-', 'Color', gray, 'LineWidth', 1);
+
+% Join transmit samples with a dashed reference line.
+% Hollow markers remain visible when the two sequences overlap.
+txPlot = plot(ax2, sampleIndex, tx, '--o', ...
+    'Color', blue, 'LineWidth', 1.2, 'MarkerSize', 7);
+
+rxPlot = stem(ax2, sampleIndex, rxMultipath, 'filled', ...
+    'Color', orange, 'LineWidth', 1.5, 'MarkerSize', 4, ...
+    'ShowBaseLine', 'off');
+
+xlim(ax2, [0.5 numel(tx) + 0.5]);
+ylim(ax2, yLimits);
+xticks(ax2, sampleIndex);
+yticks(ax2, [-0.5 0 0.5]);
+xlabel(ax2, 'Sample index');
+ylabel(ax2, 'Amplitude');
+title(ax2, '(b) Waveform before and after multipath');
+
+legend(ax2, [txPlot rxPlot], ...
+    {'Transmitted samples', 'After multipath (noiseless)'}, ...
+    'Location', 'southoutside', 'Orientation', 'horizontal');
+ax2.Layer = 'top';
+box(ax2, 'off');
+
+exportgraphics(layout, 'bpsk_multipath_channel.pdf', ...
+    'ContentType', 'vector');
