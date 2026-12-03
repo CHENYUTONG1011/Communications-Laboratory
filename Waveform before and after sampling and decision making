@@ -1,0 +1,210 @@
+clc;
+clear;
+close all;
+
+%% 1. Transmitter: BPSK mapping and pulse shaping
+bits = [1 0 1 1];
+symbols = 2*bits - 1;
+
+sps = 4;                          % Samples per symbol
+pulse = ones(1, sps)/sqrt(sps);    % Unit-energy rectangular pulse
+tx = kron(symbols, pulse);
+
+%% 2. Channel: multipath propagation
+h = zeros(1, 13);
+h([1 5 13]) = [1 0.55 -0.35];     % Delays of 0, 4, and 12 samples
+
+rxFull = conv(tx, h);
+rxMultipath = rxFull(1:numel(tx)); % Retain the original symbol intervals
+
+%% 3. Channel: add AWGN at Eb/N0 = 8 dB
+rng(1, 'twister');                % Reproduce the same noise realization
+EbN0dB = 8;
+gamma = 10^(EbN0dB/10);
+noiseStd = sqrt(1/(2*gamma));
+
+noise = noiseStd * randn(size(rxMultipath));
+rx = rxMultipath + noise;         % Input to the matched filter
+
+%% 4. Plot the same 16 samples before and after AWGN
+numSamples = numel(tx);
+n = 0:numSamples-1;               % Zero-based indices for the plot
+boundaries = (1:numel(bits)-1)*sps - 0.5;
+ampLimit = max(abs([rxMultipath, rx])) + 0.15;
+
+fig = figure('Color', 'w', 'Position', [100 100 1000 600]);
+layout = tiledlayout(fig, 2, 1, ...
+    'TileSpacing', 'compact', 'Padding', 'compact');
+
+ax1 = nexttile(layout);
+plot(ax1, n, rxMultipath, '-o', ...
+    'Color', [0.10 0.35 0.55], 'LineWidth', 1.4, 'MarkerSize', 4);
+title(ax1, '(a) Noiseless multipath output');
+
+ax2 = nexttile(layout);
+plot(ax2, n, rx, '-o', ...
+    'Color', [0.09 0.45 0.43], 'LineWidth', 1.4, 'MarkerSize', 4);
+title(ax2, '(b) Noisy received waveform at the matched-filter input');
+xlabel(ax2, 'Sample index');
+
+for ax = [ax1 ax2]
+    yline(ax, 0, 'k--', 'LineWidth', 0.8);
+
+    for boundary = boundaries
+        xline(ax, boundary, ':', ...
+            'Color', [0.55 0.55 0.55], 'LineWidth', 1);
+    end
+
+    xlim(ax, [-0.5 numSamples-0.5]);
+    ylim(ax, [-ampLimit ampLimit]);
+    xticks(ax, n);
+    ylabel(ax, 'Amplitude');
+    grid(ax, 'on');
+    box(ax, 'off');
+end
+
+title(layout, sprintf('Effect of AWGN at E_b/N_0 = %g dB', EbN0dB), ...
+    'FontWeight', 'bold');
+
+%% 5. Export the figure for Overleaf
+exportgraphics(layout, 'awgn_waveform_comparison.pdf', ...
+    'ContentType', 'vector');
+%% 6. Receiver: matched filtering
+mf = fliplr(pulse);
+filtered = conv(rx, mf);
+
+%% 7. Plot the noisy input and the matched-filter output
+numSamples = numel(rx);
+n = 0:numSamples-1;
+boundaries = (sps - 0.5):sps:(numSamples - sps - 0.5);
+
+% MATLAB array indices and corresponding zero-based plot indices
+sampleIndices = sps:sps:numSamples;
+decisionPositions = sampleIndices - 1;
+
+% Show the same sample-index range in both panels
+filteredShown = filtered(1:numSamples);
+ampLimit = max(abs([rx, filteredShown])) + 0.15;
+
+receiverFig = figure('Color', 'w', ...
+    'Position', [100 100 1000 600]);
+receiverLayout = tiledlayout(receiverFig, 2, 1, ...
+    'TileSpacing', 'compact', 'Padding', 'compact');
+
+% (a) Same noisy samples as in panel (b) of the AWGN figure
+axInput = nexttile(receiverLayout);
+plot(axInput, n, rx, '-o', ...
+    'Color', [0.09 0.45 0.43], 'LineWidth', 1.4, 'MarkerSize', 4);
+title(axInput, '(a) Noisy received waveform before matched filtering');
+
+% (b) Matched-filter output and symbol decision sampling positions
+axFiltered = nexttile(receiverLayout);
+outputPlot = plot(axFiltered, n, filteredShown, '-o', ...
+    'Color', [0.75 0.20 0.15], 'LineWidth', 1.4, 'MarkerSize', 4);
+hold(axFiltered, 'on');
+
+decisionPlot = scatter(axFiltered, decisionPositions, ...
+    filtered(sampleIndices), 48, 'k', 'filled');
+title(axFiltered, '(b) Matched-filter output');
+xlabel(axFiltered, 'Sample index');
+legend(axFiltered, [outputPlot, decisionPlot], ...
+    {'Filter output', 'Decision samples'}, 'Location', 'best');
+
+for ax = [axInput axFiltered]
+    yline(ax, 0, 'k--', 'LineWidth', 0.8);
+    for boundary = boundaries
+        xline(ax, boundary, ':', ...
+            'Color', [0.55 0.55 0.55], 'LineWidth', 1);
+    end
+
+    xlim(ax, [-0.5, numSamples-0.5]);
+    ylim(ax, [-ampLimit, ampLimit]);
+    xticks(ax, n);
+    ylabel(ax, 'Amplitude');
+    grid(ax, 'on');
+    box(ax, 'off');
+end
+
+exportgraphics(receiverLayout, 'bpsk_matched_filter_waveform.pdf', ...
+    'ContentType', 'vector');
+%% Sampling and decision: append after matched filtering
+% Required variables from the previous stages:
+% bits = [1 0 1 1], sps = 4, rx, and filtered = conv(rx, mf)
+
+numSamples = numel(rx);
+n = 0:numSamples-1;
+filteredShown = filtered(1:numSamples);
+
+% MATLAB indices 4, 8, 12, 16 correspond to plot indices 3, 7, 11, 15.
+sampleIndices = sps:sps:numSamples;
+decisionPositions = sampleIndices - 1;
+sampled = filtered(sampleIndices);
+bits_hat = double(sampled >= 0);
+
+symbolIndex = 1:numel(bits_hat);
+ampLimit = max(abs(filteredShown)) + 0.15;
+
+fig = figure('Color', 'w', 'Position', [100 100 950 730]);
+layout = tiledlayout(fig, 3, 1, ...
+    'TileSpacing', 'compact', 'Padding', 'compact');
+
+%% (a) Matched-filter output
+ax1 = nexttile(layout);
+plot(ax1, n, filteredShown, '-o', ...
+    'Color', [0.75 0.20 0.15], 'LineWidth', 1.4, 'MarkerSize', 4);
+title(ax1, '(a) Matched-filter output');
+
+%% (b) Sampling the matched-filter output
+ax2 = nexttile(layout);
+curve = plot(ax2, n, filteredShown, '-', ...
+    'Color', [0.58 0.58 0.58], 'LineWidth', 1.2);
+hold(ax2, 'on');
+
+decisionSamples = stem(ax2, decisionPositions, sampled, 'filled', ...
+    'Color', [0.10 0.35 0.75], 'LineWidth', 1.6, ...
+    'MarkerSize', 6, 'ShowBaseLine', 'off');
+
+title(ax2, '(b) Sampling at the four symbol decision instants');
+xlabel(ax2, 'Sample index');
+legend(ax2, [curve, decisionSamples], ...
+    {'Matched-filter output', 'Decision samples'}, 'Location', 'best');
+
+% Use the same axis limits in the two waveform panels.
+for ax = [ax1 ax2]
+    yline(ax, 0, 'k--', 'LineWidth', 0.8);
+    xlim(ax, [-0.5 numSamples-0.5]);
+    ylim(ax, [-ampLimit ampLimit]);
+    xticks(ax, n);
+    ylabel(ax, 'Amplitude');
+    grid(ax, 'on');
+    box(ax, 'off');
+end
+
+%% (c) Detected bits after zero-threshold decision
+ax3 = nexttile(layout);
+stem(ax3, symbolIndex, bits_hat, 'filled', ...
+    'Color', [0.10 0.55 0.35], 'LineWidth', 1.6, ...
+    'MarkerSize', 6, 'ShowBaseLine', 'off');
+
+xlim(ax3, [0.5 numel(bits_hat)+0.5]);
+ylim(ax3, [-0.15 1.30]);
+xticks(ax3, symbolIndex);
+yticks(ax3, [0 1]);
+xlabel(ax3, 'Symbol index');
+ylabel(ax3, 'Detected bit');
+title(ax3, '(c) Bits after zero-threshold decision');
+grid(ax3, 'on');
+box(ax3, 'off');
+
+for k = symbolIndex
+    text(ax3, k, bits_hat(k) + 0.10, sprintf('%d', bits_hat(k)), ...
+        'HorizontalAlignment', 'center', 'FontWeight', 'bold');
+end
+
+%% Print the actual decision values and detected bits
+disp(table(symbolIndex(:), decisionPositions(:), sampled(:), ...
+    bits(:), bits_hat(:), 'VariableNames', ...
+    {'Symbol', 'PlotIndex', 'DecisionValue', 'TransmittedBit', 'DetectedBit'}));
+
+exportgraphics(layout, 'bpsk_sampling_decision.pdf', ...
+    'ContentType', 'vector');
